@@ -7,7 +7,14 @@ const MAX_AGE_S = 7 * 24 * 3600;
  * https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
  * Mengembalikan user id kalau valid, null kalau tidak.
  */
+export type TgUser = { id: number; first_name?: string; photo_url?: string };
+
 export function verifyInitData(initData: string, botToken: string, nowS = Date.now() / 1000): number | null {
+  return verifyInitDataUser(initData, botToken, nowS)?.id ?? null;
+}
+
+/** Sama seperti verifyInitData, tapi mengembalikan objek user (nama, foto) */
+export function verifyInitDataUser(initData: string, botToken: string, nowS = Date.now() / 1000): TgUser | null {
   if (!initData || !botToken) return null;
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
@@ -28,11 +35,18 @@ export function verifyInitData(initData: string, botToken: string, nowS = Date.n
   if (!authDate || nowS - authDate > MAX_AGE_S) return null;
 
   try {
-    const user = JSON.parse(params.get("user") ?? "null") as { id?: number } | null;
-    return typeof user?.id === "number" ? user.id : null;
+    const user = JSON.parse(params.get("user") ?? "null") as TgUser | null;
+    return typeof user?.id === "number" ? user : null;
   } catch {
     return null;
   }
+}
+
+/** User Telegram pemilik bot dari header request, kalau initData-nya valid */
+export function ownerTelegramUser(headers: Headers): TgUser | null {
+  const user = verifyInitDataUser(headers.get("x-tg-init-data") ?? "", process.env.TELEGRAM_BOT_TOKEN ?? "");
+  const allowed = process.env.TELEGRAM_ALLOWED_CHAT_ID ?? "";
+  return user && allowed && String(user.id) === allowed ? user : null;
 }
 
 /**
@@ -43,10 +57,8 @@ export function verifyInitData(initData: string, botToken: string, nowS = Date.n
  */
 export function isOwnerRequest(headers: Headers): boolean {
   const token = process.env.TELEGRAM_BOT_TOKEN ?? "";
-  const allowed = process.env.TELEGRAM_ALLOWED_CHAT_ID ?? "";
 
-  const userId = verifyInitData(headers.get("x-tg-init-data") ?? "", token);
-  if (userId !== null && allowed && String(userId) === allowed) return true;
+  if (ownerTelegramUser(headers)) return true;
 
   const webKey = process.env.QUEST_WEB_KEY ?? "";
   const givenKey = headers.get("x-quest-key") ?? "";

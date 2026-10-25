@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isOwnerRequest } from "@/lib/telegram-auth";
-import { editable, getDay, getProfile, getStreak } from "@/lib/quest-engine";
+import { isOwnerRequest, ownerTelegramUser } from "@/lib/telegram-auth";
+import { editable, getDay, getMeta, getProfile, getStreak, setMeta, type Meta } from "@/lib/quest-engine";
 import { listOpenTasks } from "@/lib/google-tasks";
 import { addDays, todayWIB } from "@/lib/date";
 
@@ -15,19 +15,33 @@ export async function GET(req: NextRequest) {
   const today = todayWIB();
   const asked = req.nextUrl.searchParams.get("date") ?? today;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : today;
+  const withSide = req.nextUrl.searchParams.get("side") !== "0";
 
   try {
-    const [day, streak, profile, side] = await Promise.all([
+    const [day, streak, profile, meta, side] = await Promise.all([
       getDay(date),
       getStreak(today),
       getProfile(),
-      sideQuests(today),
+      syncMeta(req.headers),
+      withSide ? sideQuests(today) : Promise.resolve(null),
     ]);
-    return NextResponse.json({ today, editable: editable(date, today), day, streak, profile, side });
+    return NextResponse.json({ today, editable: editable(date, today), day, streak, profile, meta, side });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ error: String(err instanceof Error ? err.message : err) }, { status: 500 });
   }
+}
+
+/** Simpan foto & nama Telegram terbaru, supaya tetap tampil saat dibuka di luar Telegram */
+async function syncMeta(headers: Headers): Promise<Meta> {
+  const meta = await getMeta();
+  const user = ownerTelegramUser(headers);
+  if (!user) return meta;
+  const patch: Partial<Meta> = {};
+  if (user.photo_url && user.photo_url !== meta.photo) patch.photo = user.photo_url;
+  if (user.first_name && user.first_name !== meta.tgName) patch.tgName = user.first_name;
+  if (Object.keys(patch).length) await setMeta(patch);
+  return { ...meta, ...patch };
 }
 
 /** Tugas Google Tasks yang terlambat atau jatuh tempo dalam 7 hari. Gagal tidak menghentikan halaman. */

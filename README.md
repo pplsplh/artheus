@@ -75,6 +75,13 @@ Rutinitas harian jadi quest. Selesai → dapat XP ke stat terkait (STR, AGI, INT
 - Pagi (~07.00 WIB): ringkasan tugas, lalu daftar quest hari ini
 - Malam (~20.00 WIB): pengingat quest yang belum selesai + tugas yang deadline-nya besok
 
+**Profil (tab Profil):** foto & nama Telegram, nama dan gelar yang bisa diubah (kosong = bawaan), detail 5 stat, rekor streak (sekarang & terbaik), dan peta jejak 12 minggu.
+
+**Pasang sebagai app di HP (tanpa buka Telegram):**
+1. Isi env `QUEST_WEB_KEY` (tipe Config, huruf+angka, minimal 16 karakter) → Redeploy.
+2. Di Chrome HP buka sekali `https://<app>.vercel.app/quest?key=<QUEST_WEB_KEY>`. Kunci disimpan di HP dan otomatis dihapus dari alamat.
+3. Menu ⋮ → **Add to Home screen / Install app**. Terbuka full-screen seperti app biasa.
+
 **Mengubah rutinitas:** edit `lib/quests.ts`, lalu push. Jangan mengganti `id` quest yang sudah dipakai.
 
 ### Setup Quest Log

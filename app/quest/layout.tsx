@@ -20,7 +20,13 @@ const body = localFont({
   fallback: ["system-ui", "sans-serif"],
 });
 
-export const metadata: Metadata = { title: "Quest Log — Artheus" };
+export const metadata: Metadata = {
+  title: "Quest Log — Artheus",
+  manifest: "/quest.webmanifest",
+  icons: { icon: "/quest-icon-192.png", apple: "/quest-apple-icon.png" },
+  appleWebApp: { capable: true, title: "Quest Log", statusBarStyle: "black-translucent" },
+  other: { "mobile-web-app-capable": "yes" },
+};
 
 export const viewport: Viewport = {
   width: "device-width",

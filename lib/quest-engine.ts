@@ -1,39 +1,20 @@
 import { cmd, pipeline, toHash } from "./redis";
 import { STATS, clearTarget, questById, questsFor, type Quest, type Stat } from "./quests";
 import { addDays, todayWIB } from "./date";
+import { levelInfo, rankOf, statLevel } from "./quest-rules";
 
 export type Status = "todo" | "done" | "skipped";
 
 const LOG = (ymd: string) => `quest:log:${ymd}`;
 const XP_KEY = "quest:xp";
 const SINCE_KEY = "quest:since";
+const BEST_KEY = "quest:best";
+const META_KEY = "quest:meta";
 const STREAK_SCAN = 45; // hari yang dibaca per batch saat menghitung streak
 
-// ---------- Level & rank ----------
+// ---------- Level & rank (aturannya di quest-rules.ts) ----------
 
-/** XP untuk naik dari level L ke L+1 */
-export const xpToNext = (level: number) => 100 + 20 * (level - 1);
-
-export function levelInfo(totalXp: number) {
-  let level = 1;
-  let floor = 0;
-  while (totalXp >= floor + xpToNext(level)) {
-    floor += xpToNext(level);
-    level++;
-  }
-  return { level, intoLevel: totalXp - floor, needed: xpToNext(level) };
-}
-
-export function rankOf(level: number): string {
-  if (level >= 50) return "S";
-  if (level >= 35) return "A";
-  if (level >= 20) return "B";
-  if (level >= 10) return "C";
-  if (level >= 5) return "D";
-  return "E";
-}
-
-export const statLevel = (xp: number) => Math.floor(Math.max(0, xp) / 60) + 1;
+export { levelInfo, rankOf, statLevel, xpToNext } from "./quest-rules";
 
 // ---------- Hari ----------
 
@@ -110,7 +91,7 @@ export function weekOf(ymd: string): string {
   return addDays(ymd, -((dow + 6) % 7));
 }
 
-export type StreakInfo = { streak: number; shieldLeft: number; protectedDays: string[] };
+export type StreakInfo = { streak: number; shieldLeft: number; protectedDays: string[]; best?: number };
 
 /**
  * Streak = jumlah hari berturut-turut yang "clear" (≥ 60% quest selesai).
@@ -151,7 +132,19 @@ export function computeStreak(
 }
 
 export async function getStreak(today = todayWIB()): Promise<StreakInfo> {
-  const since = (await cmd(["GET", SINCE_KEY])) as string | null;
+  const [sinceRaw, bestRaw] = await pipeline([
+    ["GET", SINCE_KEY],
+    ["GET", BEST_KEY],
+  ]);
+  const since = (sinceRaw as string | null) ?? null;
+  const r = await walkStreak(today, since);
+  // Simpan rekor streak terpanjang
+  const best = Math.max(Number(bestRaw ?? 0), r.streak);
+  if (best > Number(bestRaw ?? 0)) await cmd(["SET", BEST_KEY, best]);
+  return { ...r, best };
+}
+
+async function walkStreak(today: string, since: string | null): Promise<StreakInfo> {
   const logs = new Map<string, Record<string, string>>();
   let oldest = addDays(today, 1);
 
@@ -174,6 +167,53 @@ export async function getStreak(today = todayWIB()): Promise<StreakInfo> {
       return { streak: r.streak, shieldLeft: r.shieldLeft, protectedDays: r.protectedDays };
     }
   }
+}
+
+// ---------- Riwayat ----------
+
+export type HistoryDay = { date: string; done: number; scheduled: number; cleared: boolean };
+
+/** Ringkasan `days` hari terakhir sampai hari ini (urut dari yang lama) */
+export async function getHistory(days: number, today = todayWIB()): Promise<HistoryDay[]> {
+  const dates = Array.from({ length: days }, (_, i) => addDays(today, i - days + 1));
+  const raw = await pipeline(dates.map((d) => ["HGETALL", LOG(d)]));
+  return dates.map((d, i) => {
+    const s = summarize(d, toHash(raw[i]));
+    return { date: d, done: s.done, scheduled: s.scheduled, cleared: s.cleared };
+  });
+}
+
+// ---------- Identitas (nama, gelar, foto) ----------
+
+export type Meta = { name?: string; title?: string; photo?: string; tgName?: string };
+const META_FIELDS: (keyof Meta)[] = ["name", "title", "photo", "tgName"];
+
+export async function getMeta(): Promise<Meta> {
+  const h = toHash(await cmd(["HGETALL", META_KEY]));
+  const out: Meta = {};
+  for (const f of META_FIELDS) if (h[f]) out[f] = h[f];
+  return out;
+}
+
+/** Isi kosong = hapus field itu */
+export async function setMeta(patch: Partial<Meta>): Promise<void> {
+  const set: string[] = [];
+  const del: string[] = [];
+  for (const f of META_FIELDS) {
+    if (!(f in patch)) continue;
+    const v = patch[f]?.trim();
+    if (v) set.push(f, v);
+    else del.push(f);
+  }
+  const cmds: (string | number)[][] = [];
+  if (set.length) cmds.push(["HSET", META_KEY, ...set]);
+  if (del.length) cmds.push(["HDEL", META_KEY, ...del]);
+  await pipeline(cmds);
+}
+
+/** Rapikan input nama/gelar: buang karakter kontrol, potong panjangnya */
+export function cleanText(v: unknown, max: number): string {
+  return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max) : "";
 }
 
 // ---------- Profil ----------
