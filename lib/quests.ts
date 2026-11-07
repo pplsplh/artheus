@@ -33,6 +33,9 @@ export const QUESTS: Quest[] = [
   { id: "cardio", title: "Jalan cepat atau lari", target: "30 menit", stat: "AGI", days: [1, 3, 5], xp: 20 },
   { id: "sempro", title: "Kerjakan proposal sempro", target: "45 menit", stat: "INT", days: [1, 2, 3, 4, 5], xp: 25 },
   { id: "nihongo", title: "Latihan bahasa Jepang", target: "20 menit", stat: "SEN", xp: 20 },
+  { id: "reading", title: "Membaca buku", target: "30 menit", stat: "INT", xp: 15 },
+  { id: "dicipline", title: "Merapikan kamar", target: "15 menit", stat: "VIT", xp: 10 },
+  { id: "study", title: "Belajar", target: "1 jam", stat: "INT", days: [1, 2, 3, 4, 5], xp: 25 },
 ];
 
 /** Hari aktif quest untuk tanggal YYYY-MM-DD */
