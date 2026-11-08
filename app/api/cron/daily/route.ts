@@ -5,6 +5,10 @@ import { sendMessage } from "@/lib/telegram";
 import { getDay, getStreak } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
 import { todayWIB } from "@/lib/date";
+import { kosakataCron } from "@/lib/kosakata";
+
+// Materi kosakata + kuis butuh waktu panggil AI
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   // Vercel Cron mengirim header ini otomatis kalau CRON_SECRET di-set
@@ -28,6 +32,14 @@ export async function GET(req: NextRequest) {
     }
   } catch (err) {
     console.error("Daily quest pagi gagal:", err);
+  }
+
+  // Kosakata Jepang N5: Senin–Jumat materi, Sabtu kuis
+  try {
+    await kosakataCron(chatId);
+  } catch (err) {
+    console.error("Kosakata pagi gagal:", err);
+    await sendMessage(chatId, "⚠️ Kosakata hari ini gagal dibuat. Coba /kosakata nanti.");
   }
 
   return NextResponse.json({ ok: true });

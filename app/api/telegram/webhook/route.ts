@@ -6,6 +6,10 @@ import { esc, sendMessage, tg } from "@/lib/telegram";
 import { prettyDate, todayWIB } from "@/lib/date";
 import { getDay, getStreak, setStatus } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
+import { allLessons, dayNumber, dow, renderLesson, sendLesson, sendQuiz } from "@/lib/kosakata";
+
+// /kosakata dan /kuis memanggil AI, butuh waktu lebih lama
+export const maxDuration = 60;
 
 type InlineKeyboard = { text: string; callback_data?: string; web_app?: { url: string } }[][];
 
@@ -26,7 +30,9 @@ const HELP = `Kirim tugas dengan bahasa biasa, contoh:
 Perintah:
 /hari_ini – yang terlambat, hari ini, dan 7 hari ke depan
 /tugas – semua tugas terbuka
-/quest – daily quest hari ini`;
+/quest – daily quest hari ini
+/kosakata – kosakata Jepang N5 hari ini
+/kuis – kuis dari kosakata minggu ini`;
 
 const isAllowed = (chatId: number) => String(chatId) === process.env.TELEGRAM_ALLOWED_CHAT_ID;
 
@@ -72,6 +78,11 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
     return void (await sendMessage(chatId, r.text, { reply_markup: r.reply_markup }));
   }
   if (command === "/quest") return void (await sendQuests(chatId));
+  if (command === "/kosakata") return void (await sendKosakata(chatId));
+  if (command === "/kuis") {
+    await sendMessage(chatId, "⏳ Lagi bikin kuis…");
+    return void (await sendQuiz(chatId, todayWIB()));
+  }
   if (command) return void (await sendMessage(chatId, `Perintah nggak dikenal.\n\n${HELP}`));
 
   const task = await parseTask(text);
@@ -138,4 +149,18 @@ async function onQuestButton(cb: NonNullable<Update["callback_query"]>) {
     parse_mode: "HTML",
     reply_markup: r.reply_markup ?? { inline_keyboard: [] },
   });
+}
+
+/** Senin–Jumat: materi hari ini (dibuat kalau belum ada). Sabtu/Minggu: materi terakhir. */
+async function sendKosakata(chatId: number) {
+  const today = todayWIB();
+  const d = dow(today);
+  if (d >= 1 && d <= 5) return sendLesson(chatId, today);
+  const lessons = await allLessons();
+  const last = lessons[lessons.length - 1];
+  if (!last) return sendLesson(chatId, today);
+  await sendMessage(
+    chatId,
+    `Akhir pekan, nggak ada materi baru. Ini materi terakhir:\n\n${renderLesson(last, dayNumber(lessons, last.date))}`
+  );
 }

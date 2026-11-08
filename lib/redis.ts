@@ -86,6 +86,12 @@ function memory(c: Cmd): unknown {
     case "HSET":
       for (let i = 0; i + 1 < a.length; i += 2) hashOf(key).set(a[i], a[i + 1]);
       return 1;
+    case "HSETNX": {
+      const h = hashOf(key);
+      if (h.has(a[0])) return 0;
+      h.set(a[0], a[1]);
+      return 1;
+    }
     case "HDEL":
       return a.filter((f) => hashOf(key).delete(f)).length;
     case "HINCRBY": {
