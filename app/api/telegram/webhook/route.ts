@@ -7,6 +7,7 @@ import { prettyDate, todayWIB } from "@/lib/date";
 import { getDay, getStreak, setStatus } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
 import { allLessons, dayNumber, dow, renderLesson, sendLesson, sendQuiz } from "@/lib/kosakata";
+import { bolaPhoto, bolaText } from "@/lib/bola";
 
 // /kosakata dan /kuis memanggil AI, butuh waktu lebih lama
 export const maxDuration = 60;
@@ -14,7 +15,12 @@ export const maxDuration = 60;
 type InlineKeyboard = { text: string; callback_data?: string; web_app?: { url: string } }[][];
 
 type Update = {
-  message?: { chat: { id: number }; text?: string };
+  message?: {
+    chat: { id: number };
+    text?: string;
+    caption?: string;
+    photo?: { file_id: string; width: number; height: number }[];
+  };
   callback_query?: {
     id: string;
     from: { id: number };
@@ -32,7 +38,11 @@ Perintah:
 /tugas – semua tugas terbuka
 /quest – daily quest hari ini
 /kosakata – kosakata Jepang N5 hari ini
-/kuis – kuis dari kosakata minggu ini`;
+/kuis – kuis dari kosakata minggu ini
+
+Possession Play:
+• kirim screenshot papan → kandidat pemain (caption warnamu, mis. <i>biru</i>)
+/bola – cari dari kategori, mis. <i>/bola argentina, juventus, dutch league</i>`;
 
 const isAllowed = (chatId: number) => String(chatId) === process.env.TELEGRAM_ALLOWED_CHAT_ID;
 
@@ -64,6 +74,9 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
     return;
   }
 
+  // Foto = screenshot papan Possession Play (foto terbesar = elemen terakhir)
+  if (msg.photo?.length) return void (await bolaPhoto(chatId, msg.photo[msg.photo.length - 1], msg.caption));
+
   const text = msg.text?.trim();
   if (!text) return;
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
@@ -78,6 +91,10 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
     return void (await sendMessage(chatId, r.text, { reply_markup: r.reply_markup }));
   }
   if (command === "/quest") return void (await sendQuests(chatId));
+  if (command === "/bola") {
+    const q = text.replace(/^\/bola(@\S+)?/i, "").trim();
+    return void (await (q ? bolaText(chatId, q) : sendMessage(chatId, "Tulis kategorinya, mis. <i>/bola argentina, juventus, dutch league</i>")));
+  }
   if (command === "/kosakata") return void (await sendKosakata(chatId));
   if (command === "/kuis") {
     await sendMessage(chatId, "⏳ Lagi bikin kuis…");
