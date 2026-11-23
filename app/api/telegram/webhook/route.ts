@@ -7,7 +7,7 @@ import { prettyDate, todayWIB } from "@/lib/date";
 import { getDay, getStreak, setStatus } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
 import { allLessons, dayNumber, dow, renderLesson, sendLesson, sendQuiz } from "@/lib/kosakata";
-import { bolaPhoto, bolaText } from "@/lib/bola";
+import { bolaKeyboard, bolaPhoto, bolaText } from "@/lib/bola";
 
 // /kosakata dan /kuis memanggil AI, butuh waktu lebih lama
 export const maxDuration = 60;
@@ -42,7 +42,7 @@ Perintah:
 
 Possession Play:
 • kirim screenshot papan → kandidat pemain (caption warnamu, mis. <i>biru</i>)
-/bola – cari dari kategori, mis. <i>/bola argentina, juventus, dutch league</i>`;
+/bola – buka app Bola; atau cari dari kategori, mis. <i>/bola argentina, juventus, dutch league</i>`;
 
 const isAllowed = (chatId: number) => String(chatId) === process.env.TELEGRAM_ALLOWED_CHAT_ID;
 
@@ -81,7 +81,7 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
   if (!text) return;
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
 
-  if (command === "/start" || command === "/help") return void (await sendMessage(chatId, HELP));
+  if (command === "/start" || command === "/help") return void (await sendMessage(chatId, HELP, { reply_markup: bolaKeyboard }));
   if (command === "/hari_ini") {
     const r = dailyDigest(await listOpenTasks());
     return void (await sendMessage(chatId, r.text, { reply_markup: r.reply_markup }));
@@ -93,7 +93,7 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
   if (command === "/quest") return void (await sendQuests(chatId));
   if (command === "/bola") {
     const q = text.replace(/^\/bola(@\S+)?/i, "").trim();
-    return void (await (q ? bolaText(chatId, q) : sendMessage(chatId, "Tulis kategorinya, mis. <i>/bola argentina, juventus, dutch league</i>")));
+    return void (await (q ? bolaText(chatId, q) : sendMessage(chatId, "⚽ Tombol <b>Bola</b> sudah ada di bawah kolom ketik. Bisa juga kirim screenshot papan / <i>/bola argentina, juventus</i>.", { reply_markup: bolaKeyboard })));
   }
   if (command === "/kosakata") return void (await sendKosakata(chatId));
   if (command === "/kuis") {

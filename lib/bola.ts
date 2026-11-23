@@ -6,6 +6,15 @@ import { sendMessage, tg } from "./telegram";
  */
 const BASE = process.env.BOLA_API_URL || "https://bola-breakdown.vercel.app";
 
+/** Tombol Mini App: buka Hex Chain Breakdown di dalam Telegram, seperti "Buka Quest Log" */
+export const bolaButton = { inline_keyboard: [[{ text: "⚽ Buka Bola", web_app: { url: BASE } }]] };
+
+/**
+ * Tombol bubble tetap di bawah kolom ketik. Menu Button (kiri) sudah dipakai Quest Log dan Telegram hanya mengizinkan satu.
+ * Bola tidak butuh initData, jadi Mini App dari tombol keyboard cukup.
+ */
+export const bolaKeyboard = { keyboard: [[{ text: "⚽ Bola", web_app: { url: BASE } }]], resize_keyboard: true, is_persistent: true };
+
 async function ask(body: Record<string, unknown>): Promise<string> {
   const res = await fetch(`${BASE}/api/bot`, {
     method: "POST",
@@ -17,7 +26,7 @@ async function ask(body: Record<string, unknown>): Promise<string> {
 }
 
 export async function bolaText(chatId: number, text: string) {
-  await sendMessage(chatId, await ask({ text }));
+  await sendMessage(chatId, await ask({ text }), { reply_markup: bolaButton });
 }
 
 export async function bolaPhoto(chatId: number, photo: { file_id: string; width: number; height: number }, caption?: string) {
@@ -29,5 +38,7 @@ export async function bolaPhoto(chatId: number, photo: { file_id: string; width:
   if (!img.ok) throw new Error(`Foto gagal diunduh (${img.status})`);
   const image = Buffer.from(await img.arrayBuffer()).toString("base64");
   // Telegram selalu mengirim foto sebagai JPEG
-  await sendMessage(chatId, await ask({ image, mediaType: "image/jpeg", width: photo.width, height: photo.height, caption }));
+  await sendMessage(chatId, await ask({ image, mediaType: "image/jpeg", width: photo.width, height: photo.height, caption }), {
+    reply_markup: bolaButton,
+  });
 }
