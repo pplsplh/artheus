@@ -37,7 +37,7 @@ function balance(s: State, today: string): string {
 }
 
 const payRows = (bills: DueBill[]): Button[][] =>
-  bills.map((b) => [{ text: `✓ Lunas: ${b.name.length > 30 ? `${b.name.slice(0, 29)}…` : b.name}`, callback_data: `k:p:${b.id}:${b.ym}` }]);
+  bills.map((b) => [{ text: `✓ Lunas: ${b.name.length > 30 ? `${b.name.slice(0, 29)}…` : b.name}`, callback_data: `k:p:${b.id}:${b.key}` }]);
 
 function when(due: string, today: string): string {
   if (due < today) return `terlewat, ${prettyDate(due)}`;
@@ -53,7 +53,7 @@ export async function sendKeuangan(chatId: number) {
     });
   }
   const today = todayWIB();
-  const late = dueSoon(s, today).filter((b) => b.due < today && b.ym !== today.slice(0, 7));
+  const late = dueSoon(s, today).filter((b) => !b.due.startsWith(today.slice(0, 7)) && b.due < today);
   const unpaid = [...late, ...billsOf(s, today.slice(0, 7)).filter((b) => !b.paid)];
   const lines = ["💰 <b>Keuangan</b>", "", balance(s, today), ""];
   if (unpaid.length) {
@@ -106,7 +106,7 @@ export async function recordEntry(chatId: number, kind: Tx["kind"], rest: string
   return sendMessage(chatId, m.text, { reply_markup: m.reply_markup });
 }
 
-/** Tombol "k:p:<tagihan>:<bulan>", "k:c:<catatan>:<kategori>", "k:x:<catatan>" */
+/** Tombol "k:p:<tagihan>:<bulan atau tanggal>", "k:c:<catatan>:<kategori>", "k:x:<catatan>" */
 export async function onKeuanganButton(cb: Callback) {
   const [, act, id, arg] = (cb.data ?? "").split(":");
   const msg = cb.message!;
@@ -123,7 +123,7 @@ export async function onKeuanganButton(cb: Callback) {
 
   if (act === "p") {
     const b = await getDoc<Bill>(`bills/${id}`);
-    if (!b || !/^\d{4}-\d{2}$/.test(arg ?? "")) return answer("Tagihan sudah tidak ada");
+    if (!b || !/^\d{4}-\d{2}(-\d{2})?$/.test(arg ?? "")) return answer("Tagihan sudah tidak ada");
     if (b.paid?.[arg]) return answer("Sudah lunas sebelumnya");
     await saveDoc(`bills/${id}`, { ...b, paid: { ...b.paid, [arg]: { d: today, amt: b.amt, ts: Date.now() } } });
     await answer("Lunas ✅");
