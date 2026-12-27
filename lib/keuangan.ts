@@ -1,5 +1,5 @@
 import { cmd, pipeline, toHash } from "./redis";
-import { RAKIT_PC } from "./rakit-pc";
+import { LAMA, RAKIT_PC, VERSI } from "./rakit-pc";
 import { addDays } from "./date";
 
 /**
@@ -40,7 +40,7 @@ export type Wish = {
   done?: { amt: number; d?: string; ts?: number; jam?: string };
 };
 export type State = {
-  cfg: Record<string, { gaji?: number; target?: number; arisan?: boolean; mulai?: string; pcPct?: number; seeded?: boolean }>;
+  cfg: Record<string, { gaji?: number; target?: number; arisan?: boolean; mulai?: string; pcPct?: number; seeded?: boolean; v?: number }>;
   months: Record<string, { gaji?: number; got?: { d: string } }>;
   bills: Record<string, Bill>;
   cats: Record<string, Cat>;
@@ -66,14 +66,33 @@ export async function loadAll(): Promise<State> {
 
 /** Isi daftar Rakit PC sekali saja. HSETNX: tidak pernah menimpa yang sudah ada. */
 async function seedWish(s: State) {
-  if (isEmpty(s) || s.cfg.wish?.seeded) return;
+  if (isEmpty(s)) return;
+  if (s.cfg.wish?.seeded) return updateWish(s);
   const items = Object.entries(RAKIT_PC).filter(([id]) => !s.wish[id]);
   await pipeline([
     ...items.map(([id, w]) => ["HSETNX", KEY, `wish/${id}`, JSON.stringify(w)]),
-    ["HSET", KEY, "cfg/wish", JSON.stringify({ seeded: true })],
+    ["HSET", KEY, "cfg/wish", JSON.stringify({ seeded: true, v: VERSI })],
   ]);
-  s.cfg.wish = { seeded: true };
+  s.cfg.wish = { seeded: true, v: VERSI };
   for (const [id, w] of items) s.wish[id] = w;
+}
+
+/** Perbarui isi awal ke versi terbaru, hanya field yang masih sama persis dengan isi lama. */
+async function updateWish(s: State) {
+  if ((s.cfg.wish?.v ?? 1) >= VERSI) return;
+  const cmds: (string | number)[][] = [];
+  for (const [id, old] of Object.entries(LAMA)) {
+    const now = s.wish[id];
+    if (!now || now.done) continue;
+    const next = { ...now };
+    for (const k of Object.keys(old) as (keyof Wish)[]) {
+      if (now[k] === old[k]) Object.assign(next, { [k]: RAKIT_PC[id][k] });
+    }
+    s.wish[id] = next;
+    cmds.push(["HSET", KEY, `wish/${id}`, JSON.stringify(next)]);
+  }
+  s.cfg.wish = { seeded: true, v: VERSI };
+  await pipeline([...cmds, ["HSET", KEY, "cfg/wish", JSON.stringify(s.cfg.wish)]]);
 }
 
 /**
