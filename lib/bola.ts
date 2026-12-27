@@ -12,8 +12,9 @@ export const bolaButton = { inline_keyboard: [[{ text: "⚽ Buka Bola", web_app:
 /**
  * Tombol bubble tetap di bawah kolom ketik. Menu Button (kiri) sudah dipakai Quest Log dan Telegram hanya mengizinkan satu.
  * Bola tidak butuh initData, jadi Mini App dari tombol keyboard cukup.
+ * Keuangan butuh initData, jadi tombolnya mengirim teks dan bot membalas dengan tombol Mini App inline.
  */
-export const bolaKeyboard = { keyboard: [[{ text: "⚽ Bola", web_app: { url: BASE } }]], resize_keyboard: true, is_persistent: true };
+export const bolaKeyboard = { keyboard: [[{ text: "💰 Keuangan" }, { text: "⚽ Bola", web_app: { url: BASE } }]], resize_keyboard: true, is_persistent: true };
 
 async function ask(body: Record<string, unknown>): Promise<string> {
   const res = await fetch(`${BASE}/api/bot`, {

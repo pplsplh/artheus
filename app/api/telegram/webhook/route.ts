@@ -7,6 +7,7 @@ import { prettyDate, todayWIB } from "@/lib/date";
 import { getDay, getStreak, setStatus } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
 import { allLessons, dayNumber, dow, renderLesson, sendLesson, sendQuiz } from "@/lib/kosakata";
+import { KEUANGAN_LABEL, onKeuanganButton, quickEntry, recordEntry, sendKeuangan } from "@/lib/keuangan-bot";
 import { bolaKeyboard, bolaPhoto, bolaText } from "@/lib/bola";
 
 // /kosakata dan /kuis memanggil AI, butuh waktu lebih lama
@@ -39,6 +40,12 @@ Perintah:
 /quest – daily quest hari ini
 /kosakata – kosakata Jepang N5 hari ini
 /kuis – kuis dari kosakata minggu ini
+
+Keuangan:
+/keuangan – sisa uang, tagihan, dan tombol buka catatan
+<i>-25rb bakso</i> – uang keluar
+<i>+500rb freelance</i> – uang masuk
+<i>/nabung 200rb</i> – tabungan
 
 Possession Play:
 • kirim screenshot papan → kandidat pemain (caption warnamu, mis. <i>biru</i>)
@@ -82,6 +89,13 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
   const command = text.startsWith("/") ? text.split(/[\s@]/)[0].toLowerCase() : null;
 
   if (command === "/start" || command === "/help") return void (await sendMessage(chatId, HELP, { reply_markup: bolaKeyboard }));
+  if (command === "/keuangan" || text === KEUANGAN_LABEL) return void (await sendKeuangan(chatId));
+  if (command === "/keluar" || command === "/masuk" || command === "/nabung") {
+    const kind = command === "/keluar" ? "out" : command === "/masuk" ? "in" : "save";
+    return void (await recordEntry(chatId, kind, text.replace(/^\/\w+(@\S+)?/, "").trim()));
+  }
+  const quick = quickEntry(text);
+  if (quick) return void (await recordEntry(chatId, quick.kind, quick.rest));
   if (command === "/hari_ini") {
     const r = dailyDigest(await listOpenTasks());
     return void (await sendMessage(chatId, r.text, { reply_markup: r.reply_markup }));
@@ -117,6 +131,7 @@ async function onButton(cb: NonNullable<Update["callback_query"]>) {
     return;
   }
   if (cb.data?.startsWith("q:")) return void (await onQuestButton(cb));
+  if (cb.data?.startsWith("k:")) return void (await onKeuanganButton(cb));
   if (!cb.data?.startsWith("done:")) {
     await tg("answerCallbackQuery", { callback_query_id: cb.id });
     return;

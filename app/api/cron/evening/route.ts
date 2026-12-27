@@ -3,6 +3,7 @@ import { listOpenTasks } from "@/lib/google-tasks";
 import { esc, sendMessage } from "@/lib/telegram";
 import { getDay, getStreak } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
+import { remindBills } from "@/lib/keuangan-bot";
 import { addDays, todayWIB } from "@/lib/date";
 
 /** Sekitar 20.00 WIB: ingatkan quest yang belum selesai dan tugas yang deadline-nya besok */
@@ -39,6 +40,12 @@ export async function GET(req: NextRequest) {
     }
   } catch (err) {
     console.error("Cek deadline besok gagal:", err);
+  }
+
+  try {
+    if (await remindBills(chatId)) sent.push("bills");
+  } catch (err) {
+    console.error("Cek tagihan gagal:", err);
   }
 
   return NextResponse.json({ ok: true, sent });
