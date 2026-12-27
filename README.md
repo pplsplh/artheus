@@ -98,6 +98,15 @@ Rutinitas harian jadi quest. Selesai → dapat XP ke stat terkait (STR, AGI, INT
 
 Uji lokal tanpa Redis dan tanpa token: `npm run dev` lalu buka `localhost:3000/quest` (data disimpan di memori, hilang saat server mati).
 
+## Keuangan
+
+Catatan keuangan bulanan sebagai Mini App (`public/keuangan.html`), disimpan di Redis yang sama dengan Quest Log. Tidak ada data keuangan di repo ini.
+
+- `/keuangan` atau tombol 💰 → sisa uang, tagihan yang belum dibayar, dan tombol buka halaman
+- `-25rb bakso`, `+500rb freelance`, `/nabung 200rb` → langsung tercatat (juga `/keluar` dan `/masuk`)
+- Malam (~20.00 WIB): pengingat tagihan yang jatuh tempo besok, hari ini, atau terlewat
+- Pindah data pertama kali: tekan **Salin cadangan** di halaman lama, tempel di halaman ini
+
 ## Catatan
 - Cron di `vercel.json`: `0 0 * * *` = 07.00 WIB (ringkasan pagi) dan `0 13 * * *` = 20.00 WIB (pengingat malam). Di plan Hobby, waktu eksekusinya bisa meleset di dalam jam tersebut.
 - Google Tasks hanya menyimpan **tanggal** deadline, bukan jam.
