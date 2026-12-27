@@ -15,6 +15,11 @@ export type Bill = {
   start: string;
   months: number;
   day: number;
+  /** 7 atau 14 = tiap sekian hari mulai `first`. Kosong/0 = bulanan mulai `start`, tanggal `day`. */
+  every?: number;
+  first?: string;
+  /** Berapa setoran pertama yang sudah dibayar sebelum mulai dicatat */
+  done?: number;
   back?: boolean;
   gone?: boolean;
   ord?: number;
@@ -43,7 +48,52 @@ export async function loadAll(): Promise<State> {
     const [col, id] = path.split("/") as [keyof State, string];
     (out[col] as Record<string, unknown>)[id] = JSON.parse(json);
   }
+  await mergeInstallments(out);
   return out;
+}
+
+/**
+ * Versi pertama menyimpan arisan 2 mingguan sebagai beberapa tagihan sekali bayar bernama "X, setoran 7 dari 11".
+ * Gabungkan jadi satu tagihan tiap 14 hari, tanpa menghilangkan pembayaran yang sudah dicatat.
+ */
+async function mergeInstallments(s: State) {
+  const groups = new Map<string, { id: string; no: number; total: number; due: string; b: Bill }[]>();
+  for (const [id, b] of Object.entries(s.bills)) {
+    const m = b.name?.match(/^(.+), setoran (\d+) dari (\d+)$/);
+    if (!m || b.months !== 1 || b.every || b.gone) continue;
+    const list = groups.get(m[1]) ?? [];
+    list.push({ id, no: Number(m[2]), total: Number(m[3]), due: dueDate(b, b.start), b });
+    groups.set(m[1], list);
+  }
+  for (const [name, list] of groups) {
+    list.sort((a, b) => a.no - b.no);
+    const [head] = list;
+    const first = addDays(head.due, -(head.no - 1) * 14);
+    if (list.length < 2 || list.some((x) => x.due !== addDays(first, (x.no - 1) * 14))) continue;
+    const paid: Record<string, Paid> = {};
+    for (const x of list) {
+      const p = x.b.paid?.[x.b.start];
+      if (p) paid[x.due] = p === true ? { d: x.due, amt: x.b.amt } : p;
+    }
+    const merged: Bill = {
+      ...head.b,
+      name,
+      every: 14,
+      first,
+      months: head.total,
+      done: head.no - 1,
+      start: first.slice(0, 7),
+      day: Number(first.slice(8)),
+      paid,
+    };
+    const id = `m-${head.id}`.slice(0, 64);
+    await saveDoc(`bills/${id}`, merged);
+    s.bills[id] = merged;
+    for (const x of list) {
+      await saveDoc(`bills/${x.id}`, null);
+      delete s.bills[x.id];
+    }
+  }
 }
 
 export async function saveDoc(path: string, data: object | null) {
@@ -59,27 +109,44 @@ export const isEmpty = (s: State) => !s.cfg.main && !Object.keys(s.bills).length
 
 const num = (v: unknown) => Number(v) || 0;
 const idx = (ym: string) => Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1;
+const ymOf = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
 const daysIn = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
 const dueDate = (b: Bill, ym: string) => `${ym}-${String(Math.min(num(b.day), daysIn(ym))).padStart(2, "0")}`;
 
-export type DueBill = { id: string; ym: string; due: string; name: string; amt: number; paid: boolean };
+export type DueBill = { id: string; key: string; due: string; name: string; amt: number; paid: boolean };
 
-export function billsOf(s: State, ym: string): DueBill[] {
+/** Semua setoran satu tagihan. key = bulan (bulanan) atau tanggal (tiap 7/14 hari), kunci di b.paid. */
+function occurrences(id: string, b: Bill): DueBill[] {
+  const total = Math.min(400, num(b.months));
+  return Array.from({ length: total }, (_, i) => {
+    const ym = ymOf(idx(b.start) + i);
+    const due = b.every && b.first ? addDays(b.first, i * b.every) : dueDate(b, ym);
+    const key = b.every ? due : ym;
+    const name = b.every ? `${b.name} (${i + 1}/${total})` : b.name;
+    return { id, key, due, name, amt: num(b.amt), paid: i < num(b.done) || Boolean(b.paid?.[key]) };
+  });
+}
+
+/** Berapa setoran yang sudah dibayar dari totalnya */
+export function progress(b: Bill): { paid: number; total: number } {
+  const all = occurrences("", b);
+  return { paid: all.filter((o) => o.paid).length, total: all.length };
+}
+
+function allDue(s: State): DueBill[] {
   return Object.entries(s.bills)
-    .filter(([, b]) => {
-      const k = idx(ym) - idx(b.start) + 1;
-      return !b.gone && k >= 1 && k <= num(b.months);
-    })
-    .map(([id, b]) => ({ id, ym, due: dueDate(b, ym), name: b.name, amt: num(b.amt), paid: Boolean(b.paid?.[ym]) }))
+    .filter(([, b]) => !b.gone)
+    .flatMap(([id, b]) => occurrences(id, b))
     .sort((a, b) => a.due.localeCompare(b.due));
 }
+
+export const billsOf = (s: State, ym: string) => allDue(s).filter((b) => b.due.startsWith(ym));
 
 /** Tagihan belum lunas yang jatuh tempo sampai besok, termasuk yang terlewat sejak bulan lalu */
 export function dueSoon(s: State, today: string): DueBill[] {
   const until = addDays(today, 1);
-  const prev = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
-  const yms = new Set([prev, today.slice(0, 7), until.slice(0, 7)]);
-  return [...yms].flatMap((ym) => billsOf(s, ym)).filter((b) => !b.paid && b.due <= until);
+  const from = `${addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
+  return allDue(s).filter((b) => !b.paid && b.due >= from && b.due <= until);
 }
 
 export type Summary = { pre: boolean; start?: string; left: number; perDay: number; days: number; out: number; saved: number };
