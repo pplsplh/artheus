@@ -3,11 +3,13 @@ import { prettyDate, todayWIB } from "./date";
 import {
   billsOf,
   dueSoon,
+  funds,
   getDoc,
   guessCat,
   isEmpty,
   loadAll,
   parseAmount,
+  pcShare,
   progress,
   saveDoc,
   summary,
@@ -61,6 +63,8 @@ export async function sendKeuangan(chatId: number) {
     lines.push("<b>Belum dibayar:</b>");
     for (const b of unpaid) lines.push(`▫️ ${esc(b.name)}: ${rp(b.amt)} (${when(b.due, today)})`);
   } else lines.push("Semua tagihan bulan ini sudah dibayar.");
+  const f = funds(s);
+  if (f.next) lines.push("", `🖥 Rakit PC: <b>${f.bought} dari ${f.total}</b> dibeli, dana ${rp(f.pc)}`);
   lines.push("", "Catat cepat: <code>-25rb bakso</code>, <code>+500rb freelance</code>, <code>/nabung 200rb</code>");
   return sendMessage(chatId, lines.join("\n"), { reply_markup: { inline_keyboard: [...payRows(unpaid), ...openRow()] } });
 }
@@ -85,6 +89,7 @@ function entryMessage(s: State, id: string, t: Tx, today: string) {
       rows.push(others.slice(i, i + 2).map(([c, x]) => ({ text: x.name.slice(0, 30), callback_data: `k:c:${id}:${c}` })));
     }
   }
+  if (t.kind === "save" && t.pc !== undefined) lines.push(`🏦 ${rp(t.amt - t.pc)} ke dana darurat, ${rp(t.pc)} ke Dana PC`);
   lines.push("", balance(s, today));
   rows.push([{ text: "↩️ Batalkan", callback_data: `k:x:${id}` }], ...openRow());
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: rows } };
@@ -101,6 +106,7 @@ export async function recordEntry(chatId: number, kind: Tx["kind"], rest: string
   const today = todayWIB();
   const id = randomBytes(5).toString("hex");
   const t: Tx = { kind, amt: p.amt, note: p.note, cat: kind === "out" ? guessCat(s, p.note) : "", date: today, ts: Date.now() };
+  if (kind === "save") t.pc = pcShare(s, p.amt, today);
   await saveDoc(`tx/${id}`, t);
   s.tx[id] = t;
   const m = entryMessage(s, id, t, today);

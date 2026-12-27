@@ -1,4 +1,5 @@
-import { cmd, toHash } from "./redis";
+import { cmd, pipeline, toHash } from "./redis";
+import { RAKIT_PC } from "./rakit-pc";
 import { addDays } from "./date";
 
 /**
@@ -6,7 +7,7 @@ import { addDays } from "./date";
  * Hitungan di sini harus sama dengan calc() di public/keuangan.html.
  */
 const KEY = "keu:v1";
-const COLS = ["cfg", "months", "bills", "cats", "tx"] as const;
+const COLS = ["cfg", "months", "bills", "cats", "tx", "wish"] as const;
 
 export type Paid = { d?: string; amt?: number; ts?: number } | true;
 export type Bill = {
@@ -28,17 +29,27 @@ export type Bill = {
   paid?: Record<string, Paid>;
 };
 export type Cat = { name: string; limit: number; ord?: number };
-export type Tx = { kind: "in" | "out" | "save"; amt: number; cat?: string; note?: string; date: string; ts?: number; src?: string };
+export type Tx = { kind: "in" | "out" | "save"; amt: number; cat?: string; note?: string; date: string; ts?: number; src?: string; pc?: number; jam?: string };
+export type Wish = {
+  name: string;
+  grup: string;
+  price: number;
+  est?: boolean;
+  note?: string;
+  ord: number;
+  done?: { amt: number; d?: string; ts?: number; jam?: string };
+};
 export type State = {
-  cfg: Record<string, { gaji?: number; target?: number; arisan?: boolean; mulai?: string }>;
+  cfg: Record<string, { gaji?: number; target?: number; arisan?: boolean; mulai?: string; pcPct?: number; seeded?: boolean }>;
   months: Record<string, { gaji?: number; got?: { d: string } }>;
   bills: Record<string, Bill>;
   cats: Record<string, Cat>;
   tx: Record<string, Tx>;
+  wish: Record<string, Wish>;
 };
 
 export function validPath(p: unknown): p is string {
-  return typeof p === "string" && /^(cfg|months|bills|cats|tx)\/[\w-]{1,64}$/.test(p);
+  return typeof p === "string" && /^(cfg|months|bills|cats|tx|wish)\/[\w-]{1,64}$/.test(p);
 }
 
 export async function loadAll(): Promise<State> {
@@ -49,7 +60,20 @@ export async function loadAll(): Promise<State> {
     (out[col] as Record<string, unknown>)[id] = JSON.parse(json);
   }
   await mergeInstallments(out);
+  await seedWish(out);
   return out;
+}
+
+/** Isi daftar Rakit PC sekali saja. HSETNX: tidak pernah menimpa yang sudah ada. */
+async function seedWish(s: State) {
+  if (isEmpty(s) || s.cfg.wish?.seeded) return;
+  const items = Object.entries(RAKIT_PC).filter(([id]) => !s.wish[id]);
+  await pipeline([
+    ...items.map(([id, w]) => ["HSETNX", KEY, `wish/${id}`, JSON.stringify(w)]),
+    ["HSET", KEY, "cfg/wish", JSON.stringify({ seeded: true })],
+  ]);
+  s.cfg.wish = { seeded: true };
+  for (const [id, w] of items) s.wish[id] = w;
 }
 
 /**
@@ -149,7 +173,7 @@ export function dueSoon(s: State, today: string): DueBill[] {
   return allDue(s).filter((b) => !b.paid && b.due >= from && b.due <= until);
 }
 
-export type Summary = { pre: boolean; start?: string; left: number; perDay: number; days: number; out: number; saved: number };
+export type Summary = { pre: boolean; start?: string; left: number; perDay: number; days: number; out: number; saved: number; need: number };
 
 export function summary(s: State, today: string): Summary {
   const ym = today.slice(0, 7);
@@ -160,7 +184,8 @@ export function summary(s: State, today: string): Summary {
   const arisan = c.arisan ? bills.filter((b) => s.bills[b.id].back).reduce((a, b) => a + b.amt, 0) : 0;
   const income = num(s.months[ym]?.gaji ?? c.gaji) + sum("in");
   const hold = Math.max(0, num(c.target) - arisan, sum("save"));
-  const left = income - bills.reduce((a, b) => a + b.amt, 0) - hold - sum("out");
+  const billSum = bills.reduce((a, b) => a + b.amt, 0);
+  const left = income - billSum - hold - sum("out");
   const days = daysIn(ym) - Number(today.slice(8)) + 1;
   return {
     pre: Boolean(c.mulai && ym < c.mulai),
@@ -170,7 +195,30 @@ export function summary(s: State, today: string): Summary {
     days,
     out: sum("out"),
     saved: sum("save"),
+    need: Math.max(1, billSum + Math.max(0, income - billSum - hold)),
   };
+}
+
+/** Dana darurat dan Dana PC. tx.pc = bagian tabungan untuk PC, pembelian komponen memotongnya. */
+export function funds(s: State) {
+  const saves = Object.values(s.tx).filter((t) => t.kind === "save");
+  const pc = saves.reduce((a, t) => a + num(t.pc), 0);
+  const wish = Object.values(s.wish).sort((a, b) => a.ord - b.ord);
+  return {
+    darurat: saves.reduce((a, t) => a + num(t.amt), 0) - pc,
+    pc: pc - wish.reduce((a, w) => a + num(w.done?.amt), 0),
+    bought: wish.filter((w) => w.done).length,
+    total: wish.length,
+    next: wish.find((w) => !w.done),
+  };
+}
+
+/** Bagian tabungan untuk Dana PC. Aturannya sama dengan pctAt() di public/keuangan.html. */
+export function pcShare(s: State, amt: number, today: string): number {
+  const { need } = summary(s, today);
+  const { darurat } = funds(s);
+  const pct = num(s.cfg.main?.pcPct) || (darurat < need ? 50 : darurat < need * 3 ? 70 : 100);
+  return Math.round((amt * pct) / 100 / 1000) * 1000;
 }
 
 const UNIT: Record<string, number> = { rb: 1e3, ribu: 1e3, k: 1e3, jt: 1e6, juta: 1e6 };
