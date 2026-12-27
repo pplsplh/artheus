@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { prettyDate, todayWIB } from "./date";
+import { addDays, prettyDate, todayWIB } from "./date";
 import {
   billsOf,
   dueSoon,
@@ -18,6 +18,7 @@ import {
   type State,
   type Tx,
 } from "./keuangan";
+import { mondayOf, monthlyRecap, weeklyRecap } from "./keuangan-rekap";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Button = { text: string; callback_data?: string; web_app?: { url: string } };
@@ -66,7 +67,7 @@ export async function sendKeuangan(chatId: number) {
   const f = funds(s);
   if (f.next) lines.push("", `🖥 Rakit PC: <b>${f.bought} dari ${f.total}</b> dibeli, dana ${rp(f.pc)}`);
   lines.push("", "Catat cepat: <code>-25rb bakso</code>, <code>+500rb freelance</code>, <code>/nabung 200rb</code>");
-  return sendMessage(chatId, lines.join("\n"), { reply_markup: { inline_keyboard: [...payRows(unpaid), ...openRow()] } });
+  return sendMessage(chatId, lines.join("\n"), { reply_markup: { inline_keyboard: [...payRows(unpaid), [{ text: "📊 Rekap", callback_data: "k:r:mi" }], ...openRow()] } });
 }
 
 /** Pesan "-25rb bakso" / "+500rb freelance". null kalau bukan catatan keuangan. */
@@ -113,7 +114,44 @@ export async function recordEntry(chatId: number, kind: Tx["kind"], rest: string
   return sendMessage(chatId, m.text, { reply_markup: m.reply_markup });
 }
 
-/** Tombol "k:p:<tagihan>:<bulan atau tanggal>", "k:c:<catatan>:<kategori>", "k:x:<catatan>" */
+const PERIODS = { mi: "Minggu ini", ml: "Minggu lalu", bi: "Bulan ini", bl: "Bulan lalu" } as const;
+type Period = keyof typeof PERIODS;
+
+function recapMessage(s: State, period: Period, today: string) {
+  const monday = mondayOf(today);
+  const ym = today.slice(0, 7);
+  const text = {
+    mi: () => weeklyRecap(s, monday, today),
+    ml: () => weeklyRecap(s, addDays(monday, -7), today),
+    bi: () => monthlyRecap(s, ym, today),
+    bl: () => monthlyRecap(s, addDays(`${ym}-01`, -1).slice(0, 7), today),
+  }[period]();
+  const others = (Object.keys(PERIODS) as Period[]).filter((p) => p !== period).map((p) => ({ text: PERIODS[p], callback_data: `k:s:${p}` }));
+  return {
+    text: text ?? `📊 <b>${PERIODS[period]}</b>\n\nBelum ada catatan. Mulai dari yang kecil, misalnya <code>-15rb kopi</code>.`,
+    reply_markup: { inline_keyboard: [others, ...openRow()] },
+  };
+}
+
+/** /rekap */
+export async function sendRecap(chatId: number, period: Period = "mi") {
+  const m = recapMessage(await loadAll(), period, todayWIB());
+  return sendMessage(chatId, m.text, { reply_markup: m.reply_markup });
+}
+
+/** Pagi: Senin = rekap minggu lalu, tanggal 1 = rekap bulan lalu */
+export async function morningRecap(chatId: string) {
+  const today = todayWIB();
+  const s = await loadAll();
+  const yesterday = addDays(today, -1);
+  const texts = [
+    today === mondayOf(today) ? weeklyRecap(s, addDays(today, -7), today) : null,
+    today.endsWith("-01") ? monthlyRecap(s, yesterday.slice(0, 7), today) : null,
+  ];
+  for (const text of texts) if (text) await sendMessage(chatId, text, { reply_markup: { inline_keyboard: openRow() } });
+}
+
+/** Tombol "k:r:<periode>" (pesan baru), "k:s:<periode>" (ganti isi pesan), "k:p:<tagihan>:<bulan atau tanggal>", "k:c:<catatan>:<kategori>", "k:x:<catatan>" */
 export async function onKeuanganButton(cb: Callback) {
   const [, act, id, arg] = (cb.data ?? "").split(":");
   const msg = cb.message!;
@@ -127,6 +165,13 @@ export async function onKeuanganButton(cb: Callback) {
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: rows },
     });
+
+  if ((act === "r" || act === "s") && id in PERIODS) {
+    await answer(PERIODS[id as Period]);
+    if (act === "r") return sendRecap(msg.chat.id, id as Period);
+    const m = recapMessage(await loadAll(), id as Period, today);
+    return edit(m.text, m.reply_markup.inline_keyboard);
+  }
 
   if (act === "p") {
     const b = await getDoc<Bill>(`bills/${id}`);

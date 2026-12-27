@@ -7,7 +7,7 @@ import { prettyDate, todayWIB } from "@/lib/date";
 import { getDay, getStreak, setStatus } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
 import { allLessons, dayNumber, dow, renderLesson, sendLesson, sendQuiz } from "@/lib/kosakata";
-import { KEUANGAN_LABEL, onKeuanganButton, quickEntry, recordEntry, sendKeuangan } from "@/lib/keuangan-bot";
+import { KEUANGAN_LABEL, onKeuanganButton, quickEntry, recordEntry, sendKeuangan, sendRecap } from "@/lib/keuangan-bot";
 import { bolaKeyboard, bolaPhoto, bolaText } from "@/lib/bola";
 
 // /kosakata dan /kuis memanggil AI, butuh waktu lebih lama
@@ -43,6 +43,7 @@ Perintah:
 
 Keuangan:
 /keuangan – sisa uang, tagihan, dan tombol buka catatan
+/rekap – rekap minggu atau bulan ini
 <i>-25rb bakso</i> – uang keluar
 <i>+500rb freelance</i> – uang masuk
 <i>/nabung 200rb</i> – tabungan
@@ -90,6 +91,7 @@ async function onMessage(msg: NonNullable<Update["message"]>) {
 
   if (command === "/start" || command === "/help") return void (await sendMessage(chatId, HELP, { reply_markup: bolaKeyboard }));
   if (command === "/keuangan" || text === KEUANGAN_LABEL) return void (await sendKeuangan(chatId));
+  if (command === "/rekap") return void (await sendRecap(chatId));
   if (command === "/keluar" || command === "/masuk" || command === "/nabung") {
     const kind = command === "/keluar" ? "out" : command === "/masuk" ? "in" : "save";
     return void (await recordEntry(chatId, kind, text.replace(/^\/\w+(@\S+)?/, "").trim()));

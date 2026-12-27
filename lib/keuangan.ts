@@ -192,7 +192,7 @@ export function dueSoon(s: State, today: string): DueBill[] {
   return allDue(s).filter((b) => !b.paid && b.due >= from && b.due <= until);
 }
 
-export type Summary = { pre: boolean; start?: string; left: number; perDay: number; days: number; out: number; saved: number; need: number };
+export type Summary = { pre: boolean; start?: string; left: number; perDay: number; days: number; out: number; saved: number; need: number; cash: number };
 
 export function summary(s: State, today: string): Summary {
   const ym = today.slice(0, 7);
@@ -202,7 +202,8 @@ export function summary(s: State, today: string): Summary {
   const bills = billsOf(s, ym);
   const arisan = c.arisan ? bills.filter((b) => s.bills[b.id].back).reduce((a, b) => a + b.amt, 0) : 0;
   const income = num(s.months[ym]?.gaji ?? c.gaji) + sum("in");
-  const hold = Math.max(0, num(c.target) - arisan, sum("save"));
+  const cash = Math.max(0, num(c.target) - arisan);
+  const hold = Math.max(cash, sum("save"));
   const billSum = bills.reduce((a, b) => a + b.amt, 0);
   const left = income - billSum - hold - sum("out");
   const days = daysIn(ym) - Number(today.slice(8)) + 1;
@@ -214,8 +215,30 @@ export function summary(s: State, today: string): Summary {
     days,
     out: sum("out"),
     saved: sum("save"),
+    cash,
     need: Math.max(1, billSum + Math.max(0, income - billSum - hold)),
   };
+}
+
+export type Entry = { kind: Tx["kind"] | "bill" | "goal"; date: string; amt: number; cat: string; note: string };
+
+/** Semua uang masuk dan keluar, sama dengan Riwayat di halaman Keuangan */
+export function entries(s: State): Entry[] {
+  const out: Entry[] = Object.values(s.tx).map((t) => ({ kind: t.kind, date: t.date, amt: num(t.amt), cat: t.cat ?? "", note: t.note ?? "" }));
+  for (const b of Object.values(s.bills)) {
+    for (const [key, p] of Object.entries(b.paid ?? {})) {
+      if (!p) continue;
+      const due = key.length > 7 ? key : dueDate(b, key);
+      out.push({ kind: "bill", date: (p !== true && p.d) || due, amt: num(p !== true ? (p.amt ?? b.amt) : b.amt), cat: "", note: b.name });
+    }
+  }
+  for (const [ym, m] of Object.entries(s.months)) {
+    if (m.got) out.push({ kind: "in", date: m.got.d, amt: num(m.gaji ?? s.cfg.main?.gaji), cat: "", note: `Gaji ${ym}` });
+  }
+  for (const w of Object.values(s.wish)) {
+    if (w.done?.d) out.push({ kind: "goal", date: w.done.d, amt: num(w.done.amt), cat: "", note: w.name });
+  }
+  return out;
 }
 
 /** Dana darurat dan Dana PC. tx.pc = bagian tabungan untuk PC, pembelian komponen memotongnya. */
