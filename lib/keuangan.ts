@@ -127,6 +127,12 @@ function occurrences(id: string, b: Bill): DueBill[] {
   });
 }
 
+/** Berapa setoran yang sudah dibayar dari totalnya */
+export function progress(b: Bill): { paid: number; total: number } {
+  const all = occurrences("", b);
+  return { paid: all.filter((o) => o.paid).length, total: all.length };
+}
+
 function allDue(s: State): DueBill[] {
   return Object.entries(s.bills)
     .filter(([, b]) => !b.gone)

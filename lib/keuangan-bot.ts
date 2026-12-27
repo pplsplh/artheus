@@ -8,6 +8,7 @@ import {
   isEmpty,
   loadAll,
   parseAmount,
+  progress,
   saveDoc,
   summary,
   type Bill,
@@ -37,7 +38,7 @@ function balance(s: State, today: string): string {
 }
 
 const payRows = (bills: DueBill[]): Button[][] =>
-  bills.map((b) => [{ text: `✓ Lunas: ${b.name.length > 30 ? `${b.name.slice(0, 29)}…` : b.name}`, callback_data: `k:p:${b.id}:${b.key}` }]);
+  bills.map((b) => [{ text: `✓ Sudah bayar: ${b.name.length > 26 ? `${b.name.slice(0, 25)}…` : b.name}`, callback_data: `k:p:${b.id}:${b.key}` }]);
 
 function when(due: string, today: string): string {
   if (due < today) return `terlewat, ${prettyDate(due)}`;
@@ -59,7 +60,7 @@ export async function sendKeuangan(chatId: number) {
   if (unpaid.length) {
     lines.push("<b>Belum dibayar:</b>");
     for (const b of unpaid) lines.push(`▫️ ${esc(b.name)}: ${rp(b.amt)} (${when(b.due, today)})`);
-  } else lines.push("Semua tagihan bulan ini sudah lunas.");
+  } else lines.push("Semua tagihan bulan ini sudah dibayar.");
   lines.push("", "Catat cepat: <code>-25rb bakso</code>, <code>+500rb freelance</code>, <code>/nabung 200rb</code>");
   return sendMessage(chatId, lines.join("\n"), { reply_markup: { inline_keyboard: [...payRows(unpaid), ...openRow()] } });
 }
@@ -124,10 +125,15 @@ export async function onKeuanganButton(cb: Callback) {
   if (act === "p") {
     const b = await getDoc<Bill>(`bills/${id}`);
     if (!b || !/^\d{4}-\d{2}(-\d{2})?$/.test(arg ?? "")) return answer("Tagihan sudah tidak ada");
-    if (b.paid?.[arg]) return answer("Sudah lunas sebelumnya");
-    await saveDoc(`bills/${id}`, { ...b, paid: { ...b.paid, [arg]: { d: today, amt: b.amt, ts: Date.now() } } });
-    await answer("Lunas ✅");
-    return sendMessage(msg.chat.id, `✅ <b>${esc(b.name)}</b> lunas, ${rp(b.amt)}. Sudah masuk riwayat.`, {
+    if (b.paid?.[arg]) return answer("Setoran ini sudah dicatat");
+    const next: Bill = { ...b, paid: { ...b.paid, [arg]: { d: today, amt: b.amt, ts: Date.now() } } };
+    await saveDoc(`bills/${id}`, next);
+    await answer("Tercatat ✅");
+    const p = progress(next);
+    const bar = p.total > 1 && p.total <= 24 ? `\n${"🟩".repeat(p.paid)}${"⬜".repeat(p.total - p.paid)}` : "";
+    const left = (p.total - p.paid) * b.amt;
+    const status = left > 0 ? `<b>${p.paid} dari ${p.total}</b> sudah dibayar, sisa ${rp(left)}` : "Semua setoran sudah dibayar 🎉";
+    return sendMessage(msg.chat.id, `✅ <b>${esc(b.name)}</b>: ${rp(b.amt)} tercatat.${bar}\n${status}`, {
       reply_markup: { inline_keyboard: openRow() },
     });
   }
