@@ -104,6 +104,7 @@ Catatan keuangan bulanan sebagai Mini App (`public/keuangan.html`), disimpan di 
 
 - `/keuangan` atau tombol 💰 → sisa uang, tagihan yang belum dibayar, dan tombol buka halaman
 - `-25rb bakso`, `+500rb freelance`, `/nabung 200rb` → langsung tercatat (juga `/keluar` dan `/masuk`)
+- `/rekap` → minggu ini, minggu lalu, bulan ini, bulan lalu. Otomatis dikirim pagi (~07.00 WIB): Senin untuk minggu lalu, tanggal 1 untuk bulan lalu
 - Malam (~20.00 WIB): pengingat tagihan yang jatuh tempo besok, hari ini, atau terlewat
 - Pindah data pertama kali: tekan **Salin cadangan** di halaman lama, tempel di halaman ini
 

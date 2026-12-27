@@ -6,6 +6,7 @@ import { getDay, getStreak } from "@/lib/quest-engine";
 import { renderQuests } from "@/lib/quest-bot";
 import { todayWIB } from "@/lib/date";
 import { kosakataCron } from "@/lib/kosakata";
+import { morningRecap } from "@/lib/keuangan-bot";
 
 // Materi kosakata + kuis butuh waktu panggil AI
 export const maxDuration = 60;
@@ -32,6 +33,12 @@ export async function GET(req: NextRequest) {
     }
   } catch (err) {
     console.error("Daily quest pagi gagal:", err);
+  }
+
+  try {
+    await morningRecap(chatId);
+  } catch (err) {
+    console.error("Rekap keuangan gagal:", err);
   }
 
   // Kosakata Jepang N5: Senin–Jumat materi, Sabtu kuis
